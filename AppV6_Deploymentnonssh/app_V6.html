@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Site Configuration Tool - Version 6</title>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <style>
+    :root {
+      --ink: #172925;
+      --muted: #62726c;
+      --line: #d7dfd9;
+      --paper: #f5f7f3;
+      --surface: #ffffff;
+      --forest: #174e43;
+      --leaf: #d9e8a7;
+      --coral: #c7583b;
+      --soft-coral: #fff0e9;
+      --soft-green: #eaf3e9;
+      --shadow: 0 16px 42px rgba(28, 54, 45, .08);
+      font-family: "Segoe UI Variable", "Segoe UI", sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; background: var(--paper); }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .shell { min-height: 100vh; display: grid; grid-template-columns: 262px minmax(0, 1fr); }
+    .rail { background: var(--forest); color: #f4f6ed; padding: 27px 19px; display: flex; flex-direction: column; gap: 27px; }
+    .brand { display: flex; align-items: center; gap: 12px; padding: 3px 4px; }
+    .brand-mark { width: 39px; height: 39px; display: grid; place-items: center; color: var(--forest); background: var(--leaf); font-weight: 800; border-radius: 9px; font-size: 19px; }
+    .brand-name { font-size: 14px; font-weight: 700; line-height: 1.15; }
+    .brand-version { color: #bdd0c5; font-size: 11px; margin-top: 5px; }
+    .rail-label { color: #afc4ba; font-size: 10px; text-transform: uppercase; letter-spacing: .11em; font-weight: 700; margin: 0 8px 8px; }
+    .nav { display: grid; gap: 5px; }
+    .nav button { border: 0; background: transparent; color: #d9e4dc; text-align: left; padding: 11px 12px; border-radius: 7px; font-size: 13px; }
+    .nav button:hover, .nav button.active { background: #286458; color: white; }
+    .rail-note { margin-top: auto; border-top: 1px solid #477267; padding: 15px 7px 0; color: #c4d4cb; font-size: 11px; line-height: 1.55; }
+    main { min-width: 0; padding: 31px clamp(18px, 4vw, 58px) 48px; }
+    .topline { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 27px; }
+    .eyebrow { color: var(--coral); text-transform: uppercase; letter-spacing: .12em; font-size: 10px; font-weight: 800; }
+    h1 { font-size: clamp(25px, 3vw, 36px); letter-spacing: 0; line-height: 1.12; margin: 7px 0 0; font-weight: 720; }
+    h2 { font-size: 19px; letter-spacing: 0; margin: 0; }
+    h3 { font-size: 13px; margin: 0; }
+    .top-actions { display: flex; align-items: center; gap: 9px; }
+    .pill { border: 1px solid var(--line); background: white; color: var(--muted); padding: 8px 11px; border-radius: 999px; font-size: 11px; white-space: nowrap; }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
+    .editor-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 20px 21px 17px; border-bottom: 1px solid var(--line); }
+    .file-meta { color: var(--muted); font-size: 12px; margin-top: 6px; }
+    .toolbar { padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--line); }
+    .toolbar-left, .toolbar-right { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .button { border: 1px solid #c9d4cd; border-radius: 6px; color: var(--ink); background: white; padding: 8px 11px; font-size: 12px; font-weight: 650; }
+    .button:hover { background: #f1f5ef; }
+    .button.primary { border-color: var(--forest); color: white; background: var(--forest); }
+    .button.primary:hover { background: #236657; }
+    .button:disabled { cursor: not-allowed; opacity: .43; }
+    .button.danger { color: #a5412b; }
+    .select { min-width: 250px; max-width: 100%; padding: 9px 32px 9px 11px; border: 1px solid #c9d4cd; border-radius: 6px; color: var(--ink); background: white; }
+    .status-strip { padding: 12px 20px; display: flex; align-items: center; gap: 10px; font-size: 12px; }
+    .status-strip.ok { color: #286348; background: var(--soft-green); }
+    .status-strip.bad { color: #9e402b; background: var(--soft-coral); }
+    .table-wrap { width: 100%; overflow: auto; max-height: min(58vh, 680px); }
+    table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-size: 12px; }
+    th { position: sticky; top: 0; z-index: 1; background: #edf2eb; color: #3e554b; text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .045em; white-space: nowrap; }
+    th, td { padding: 7px; border-bottom: 1px solid #e6ebe6; border-right: 1px solid #edf0ed; }
+    td input { width: 148px; min-width: 95px; border: 1px solid transparent; background: transparent; padding: 6px; border-radius: 4px; color: var(--ink); }
+    td input:focus { outline: 2px solid #79a997; background: white; border-color: transparent; }
+    td.rownum { color: #88948e; text-align: right; width: 38px; font-size: 10px; }
+    td.remove { text-align: center; width: 42px; }
+    .remove-row { border: 0; background: none; color: #9a6557; font-size: 16px; line-height: 1; padding: 3px 7px; }
+    .empty { color: var(--muted); padding: 30px 20px; font-size: 13px; }
+    .issues { padding: 13px 20px; max-height: 190px; overflow: auto; color: #873e2b; font-size: 12px; border-top: 1px solid #f1d5ca; background: #fffaf7; }
+    .issues ul { margin: 8px 0 0; padding-left: 20px; columns: 2; column-gap: 30px; }
+    .issues li { margin: 4px 0; break-inside: avoid; }
+    .hint { margin-top: 13px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+    .overview-top { display: grid; grid-template-columns: repeat(3, minmax(120px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .metric { padding: 16px 18px; }
+    .metric-label { color: var(--muted); font-size: 11px; }
+    .metric-value { font-size: 24px; font-weight: 720; margin-top: 7px; }
+    .overview-table { width: 100%; min-width: 0; }
+    .overview-table th { position: static; }
+    .overview-table td, .overview-table th { padding: 10px 12px; }
+    .status-text { font-size: 11px; font-weight: 700; }
+    .status-text.good { color: #286348; }
+    .status-text.warn { color: #a5412b; }
+    .hub { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
+    .hub-section { padding: 18px; }
+    .hub-section p { color: var(--muted); font-size: 12px; line-height: 1.5; min-height: 37px; }
+    .file-input { display: none; }
+    .notice { margin-top: 17px; border-left: 3px solid #c7804a; padding: 10px 13px; color: #6f5948; background: #fff7eb; font-size: 11px; line-height: 1.5; }
+    .toast { position: fixed; right: 22px; bottom: 20px; z-index: 5; max-width: min(430px, calc(100vw - 32px)); background: #173d35; color: white; padding: 12px 16px; border-radius: 6px; box-shadow: 0 10px 30px #10282035; font-size: 12px; opacity: 0; transform: translateY(8px); transition: .2s ease; pointer-events: none; }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    @media (max-width: 820px) {
+      .shell { grid-template-columns: 1fr; }
+      .rail { padding: 12px 16px; gap: 10px; }
+      .brand { padding: 0; }
+      .rail-nav-wrap { display: flex; align-items: center; gap: 12px; }
+      .rail-label, .rail-note { display: none; }
+      .nav { display: flex; overflow: auto; }
+      .nav button { white-space: nowrap; padding: 9px 10px; }
+      main { padding: 22px 14px 34px; }
+      .topline { align-items: flex-start; }
+      .top-actions { flex-direction: column; align-items: flex-end; }
+      .hub { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 520px) {
+      .overview-top { grid-template-columns: repeat(3, 1fr); gap: 7px; }
+      .metric { padding: 12px 10px; }
+      .metric-value { font-size: 20px; }
+      .metric-label { font-size: 10px; }
+      .editor-head { padding: 16px; }
+      .toolbar { padding: 12px; }
+      .select { min-width: 0; width: 100%; }
+      .toolbar-left, .toolbar-right { width: 100%; }
+      .issues ul { columns: 1; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="rail">
+      <div class="brand">
+        <div class="brand-mark">G</div>
+        <div><div class="brand-name">Site Configuration<br>Tool</div><div class="brand-version">BROWSER EDITION / V6</div></div>
+      </div>
+      <div class="rail-nav-wrap">
+        <div style="flex:1">
+          <div class="rail-label">Workspace</div>
+          <nav class="nav" aria-label="Main navigation">
+            <button type="button" data-view="editor" class="active">CSV editor</button>
+            <button type="button" data-view="overview">All configs</button>
+          </nav>
+        </div>
+      </div>
+      <div class="rail-note">CSV editing and validation run in this browser. Controller SSH/SFTP transfer is available in the Python deployment app.</div>
+    </aside>
+    <main>
+      <div class="topline">
+        <div><div class="eyebrow" id="page-eyebrow">Configuration workspace</div><h1 id="page-title">Plant Tag CSV Builder</h1></div>
+        <div class="top-actions"><span class="pill" id="row-pill">0 rows</span><span class="pill">Headers locked</span></div>
+      </div>
+      <section id="editor-view">
+        <div class="panel">
+          <div class="editor-head">
+            <div><h2 id="editor-title">Plant Tag CSV Builder</h2><div class="file-meta" id="file-meta"></div></div>
+            <select class="select" id="template-select" aria-label="Choose CSV template"></select>
+          </div>
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <button type="button" class="button" id="add-row">+ Add row</button>
+              <button type="button" class="button" id="autonumber">1..N Index</button>
+              <button type="button" class="button danger" id="reset-table">Reset table</button>
+              <label class="button" for="csv-upload">Import CSV</label>
+              <input class="file-input" id="csv-upload" type="file" accept=".csv,text/csv">
+            </div>
+            <div class="toolbar-right">
+              <button type="button" class="button" id="download-timestamp">Timestamped CSV</button>
+              <button type="button" class="button primary" id="download-csv">Download CSV</button>
+            </div>
+          </div>
+          <div id="validation-status" class="status-strip ok"></div>
+          <div class="table-wrap" id="table-wrap"></div>
+          <div id="issues" class="issues" hidden></div>
+        </div>
+        <div class="hint" id="editor-hint">All exported files use the template's exact header order. Download is enabled only when each populated row passes validation.</div>
+      </section>
+      <section id="overview-view" hidden>
+        <div class="overview-top">
+          <div class="panel metric"><div class="metric-label">Templates</div><div class="metric-value" id="metric-total">23</div></div>
+          <div class="panel metric"><div class="metric-label">Valid</div><div class="metric-value" id="metric-valid">23</div></div>
+          <div class="panel metric"><div class="metric-label">Rows</div><div class="metric-value" id="metric-rows">0</div></div>
+        </div>
+        <div class="panel table-wrap">
+          <table class="overview-table"><thead><tr><th>CSV filename</th><th>Template</th><th>Rows</th><th>Columns</th><th>Status</th><th></th></tr></thead><tbody id="overview-body"></tbody></table>
+        </div>
+        <div class="hub">
+          <section class="panel hub-section">
+            <h3>Export configuration bundle</h3>
+            <p>Create a Config.zip containing every configured CSV template. All populated rows must pass validation.</p>
+            <button type="button" class="button primary" id="download-zip">Download Config.zip</button>
+          </section>
+          <section class="panel hub-section">
+            <h3>Import configuration bundle</h3>
+            <p>Load matching CSV templates from a Config.zip. Unrecognized files are skipped.</p>
+            <label class="button" for="zip-upload">Choose Config.zip</label>
+            <input class="file-input" id="zip-upload" type="file" accept=".zip,application/zip">
+            <span id="zip-name" class="file-meta"></span>
+          </section>
+        </div>
+        <div class="notice">The browser edition does not connect to controllers or execute remote service commands. Use <strong>app_V6.py</strong> with its Streamlit launcher for SSH/SFTP pull, push, backup, and restart workflows. ZIP import/export requires an internet connection to load JSZip.</div>
+      </section>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script>
+(() => {
+  const range = (start, end) => Array.from({ length: end - start + 1 }, (_, index) => start + index);
+  const set = values => new Set(values);
+  const schemas = [
+    { key: "Plant_Tag", title: "Plant Tag CSV Builder", file: "Plant_Tag.csv", headers: ["Index","Name","Node Index","Enable","Interval","Multiplier","Bit Mask","Word Swap","Byte Swap","Data Type","Tag Type","FC Read","FC Write","Address","Length","Unit"], int: set(["Index","Node Index","Bit Mask","Data Type","Tag Type","FC Read","FC Write","Address","Length","Unit"]), float: set(["Multiplier"]), bool: set(["Enable","Word Swap","Byte Swap"]), interval: set(["Interval"]), required: set(["Name"]), ipv4: set([]) },
+    { key: "Plant_Node", title: "Plant Node CSV Builder", file: "Plant_Node.csv", headers: ["Index","Name","Node Type","UID","Enable","Serial Port","Baudrate","Parity","Stop Bits","TCP Port","IP Address","Timeout"], int: set(["Index","Node Type","UID","Serial Port","Baudrate","Parity","Stop Bits","TCP Port"]), float: set([]), bool: set(["Enable"]), interval: set(["Timeout"]), required: set(["Name","IP Address"]), ipv4: set(["IP Address"]) },
+    { key: "MCLHB_Tags", title: "MCLHB Tags CSV Builder", file: "MCLHB_Tags.csv", headers: ["Control Tag","Name","Unit","Enable","Toggle or Count","Start Value","End Value","Count Step","Interval"], int: set(["Toggle or Count","Count Step"]), float: set(["Start Value","End Value"]), bool: set(["Enable"]), interval: set(["Interval"]), required: set(["Control Tag","Name"]), ipv4: set([]) },
+    { key: "MCLHYST_Tags", title: "MCLHYST Tags CSV Builder", file: "MCLHYST_Tags.csv", headers: ["Control Tag/Enable","Name/Input Low","Unit/Output Low","Input Tag/Mid Enable","Source Tag/Output Mid","Interval/Input High","Blank/Output High","Blank/Plan ID"], int: set([]), float: set([]), bool: set([]), interval: set([]), required: set(["Control Tag/Enable"]), ipv4: set([]) },
+    { key: "MCLHYSTDYN_Tags", title: "MCLHYSTDYN Tags CSV Builder", file: "MCLHYSTDYN_Tags.csv", headers: ["Control Tag","Name","Unit","Input Tag","Interval","Start","End","Step Size","Steps","Default Output", ...range(1,54).map(i => `Output Step ${i}`)], int: set(["Steps"]), float: set(["Start","End","Step Size","Default Output", ...range(1,54).map(i => `Output Step ${i}`)]), bool: set([]), interval: set(["Interval"]), required: set(["Control Tag","Name"]), ipv4: set([]) },
+    { key: "JSON_TCP_Servers", title: "JSON TCP Servers Config Builder", file: "JSON_TCP_Servers.csv", headers: ["Port","Enable","Idle Time","Authentication"], int: set(["Port"]), float: set([]), bool: set(["Enable","Authentication"]), interval: set(["Idle Time"]), required: set([]), ipv4: set([]), keyValue: true },
+    { key: "MCLFSM_Tags", title: "MCLFSM Tags CSV Builder", file: "MCLFSM_Tags.csv", headers: ["Control Tag","Name","Unit","State","State Name","Event Tag","Next State","Enable Event","Event Input Value","Event Output Enable","Event Output Value","Timer","Allow Refresh"], int: set(["State","Next State"]), float: set(["Event Input Value","Event Output Value"]), bool: set(["Enable Event","Event Output Enable","Allow Refresh"]), interval: set(["Timer"]), required: set(["Control Tag","Name","State Name"]), ipv4: set([]) },
+    { key: "MCLPROP_Tags", title: "MCLPROP Tags CSV Builder", file: "MCLPROP_Tags.csv", headers: ["Control Tag","Name","Unit","Input Tag","Source Tag","Source Enable Value","Default Enable","Default Value", "Interval", ...range(1,6).flatMap(i => [`P${i} Enable`,`P${i} Input`,`P${i} Output`])], int: set([]), float: set(["Source Enable Value","Default Value", ...range(1,6).flatMap(i => [`P${i} Input`,`P${i} Output`])]), bool: set(["Default Enable", ...range(1,6).map(i => `P${i} Enable`)]), interval: set(["Interval"]), required: set(["Control Tag","Name"]), ipv4: set([]) },
+    { key: "ModbusTCP_Servers", title: "ModbusTCP Servers CSV Builder", file: "ModbusTCP_Servers.csv", headers: ["Index","Enable","Port"], int: set(["Index","Port"]), float: set([]), bool: set(["Enable"]), interval: set([]), required: set([]), ipv4: set([]) },
+    { key: "ModbusTCP_Servers_UID", title: "ModbusTCP Servers UID CSV Builder", file: "ModbusTCP_Servers_UID.csv", headers: ["Index","Name","UID"], int: set(["Index","UID"]), float: set([]), bool: set([]), interval: set([]), required: set(["Name"]), ipv4: set([]) },
+    { key: "MVBOO_Tags", title: "MVBOO Tags CSV Builder", file: "MVBOO_Tags.csv", headers: ["Tag","Name","Unit","Input Tag","Source Tag","Source Enable Value","Interval"], int: set([]), float: set(["Source Enable Value"]), bool: set([]), interval: set(["Interval"]), required: set(["Tag","Name"]), ipv4: set([]) },
+    { key: "MVJSON_Directory", title: "MVJSON Directory Config Builder", file: "MVJSON_Directory.csv", headers: ["Directory","Retention"], int: set([]), float: set([]), bool: set([]), interval: set([]), required: set(["Directory","Retention"]), ipv4: set([]), keyValue: true },
+    { key: "MVJSON_Tags", title: "MVJSON Tags CSV Builder", file: "MVJSON_Tags.csv", headers: ["Tag","Name","Unit","Feature Tag","System ID","Source IP","Log"], int: set(["System ID"]), float: set([]), bool: set(["Log"]), interval: set([]), required: set(["Tag","Name"]), ipv4: set(["Source IP"]) },
+    { key: "MVPULSE_Tags", title: "MVPULSE Tags CSV Builder", file: "MVPULSE_Tags.csv", headers: ["Tag","Name","Unit","Input Tag","Multiplier","Interval"], int: set([]), float: set(["Multiplier"]), bool: set([]), interval: set(["Interval"]), required: set(["Tag","Name"]), ipv4: set([]) },
+    { key: "MVSENSOR_Tags", title: "MVSENSOR Tags CSV Builder", file: "MVSENSOR_Tags.csv", headers: ["Tag","Name","Unit","Interval","Delta","Limits","Lower Limit Value","Upper Limit Value","Lower Limit Tag","Upper Limit Tag", ...range(0,14).flatMap(i => ["Child Tag","Child Include","Child Multiplier","Child Multiplier Tag","Child Offset"].map(name => i === 0 ? name : `${name}.${i}`))], int: set(["Tag","Lower Limit Tag","Upper Limit Tag", ...range(0,14).flatMap(i => ["Child Tag","Child Multiplier Tag"].map(name => i === 0 ? name : `${name}.${i}`))]), float: set(["Lower Limit Value","Upper Limit Value", ...range(0,14).flatMap(i => ["Child Multiplier","Child Offset"].map(name => i === 0 ? name : `${name}.${i}`))]), bool: set(["Delta","Limits", ...range(0,14).map(i => i === 0 ? "Child Include" : `Child Include.${i}`)]), interval: set(["Interval"]), required: set(["Name"]), ipv4: set([]) },
+    { key: "MVUSER_Tags", title: "MVUSER Tags CSV Builder", file: "MVUSER_Tags.csv", headers: ["Tag","Name","Unit","Interval","Value"], int: set([]), float: set(["Value"]), bool: set([]), interval: set(["Interval"]), required: set(["Tag","Name"]), ipv4: set([]) },
+    { key: "MCLIPOP_Tags", title: "MCLIPOP Tags CSV Builder", file: "MCLIPOP_Tags.csv", headers: ["Control Tag","Name","Unit","Input Tag","Control Enable","Repeat Mode","Interval","Multiplier","Offset","Minimum Limit Enable","Minimum Limit","Maximum Limit Enable","Maximum Limit"], int: set(["Repeat Mode"]), float: set(["Multiplier","Offset","Minimum Limit","Maximum Limit"]), bool: set(["Control Enable","Minimum Limit Enable","Maximum Limit Enable"]), interval: set(["Interval"]), required: set(["Control Tag","Name"]), ipv4: set([]) },
+    { key: "MCLLOG_Entries", title: "MCLLOG Entries CSV Builder", file: "MCLLOG_Entries.csv", headers: ["Log Option Index","Log Type","Tag","Monitor","Delta","Interval"], int: set(["Log Option Index","Log Type","Tag"]), float: set([]), bool: set(["Monitor","Delta"]), interval: set(["Interval"]), required: set([]), ipv4: set([]) },
+    { key: "MCLLOG_Options", title: "MCLLOG Options CSV Builder", file: "MCLLOG_Options.csv", headers: ["Log Option Index","Log Type","Name","Directory","Enable"], int: set(["Log Option Index","Log Type"]), float: set([]), bool: set(["Enable"]), interval: set([]), required: set(["Directory"]), ipv4: set([]) },
+    { key: "MCLLOG_Units", title: "MCLLOG Units CSV Builder", file: "MCLLOG_Units.csv", headers: ["Unit","Interval","Interval Index"], int: set(["Unit","Interval Index"]), float: set([]), bool: set([]), interval: set(["Interval"]), required: set([]), ipv4: set([]) },
+    { key: "WebClient_Destinations", title: "WebClient Destinations CSV Builder", file: "WebClient_Destinations.csv", headers: ["Index","Name","URL","Interval","Enable","Timeout","Username","Password"], int: set(["Index"]), float: set([]), bool: set(["Enable"]), interval: set(["Interval","Timeout"]), required: set([]), ipv4: set([]) },
+    { key: "WebClient_Entries", title: "WebClient Entries CSV Builder", file: "WebClient_Entries.csv", headers: ["Destination Index","Tag","Monitor","Delta"], int: set(["Destination Index","Tag"]), float: set([]), bool: set(["Monitor","Delta"]), interval: set([]), required: set([]), ipv4: set([]) },
+    { key: "AncillaryServices", title: "AncillaryServices CSV Builder", file: "AncillaryServices.csv", headers: ["Service","Value"], int: set([]), float: set([]), bool: set([]), interval: set([]), required: set([]), ipv4: set([]) }
+  ];
+  const byFile = new Map(schemas.map(schema => [schema.file.toLowerCase(), schema]));
+  const state = Object.fromEntries(schemas.map(schema => [schema.key, []]));
+  let current = schemas[0];
+  let currentView = "editor";
+  let toastTimer;
+  const $ = id => document.getElementById(id);
+
+  function showToast(message) {
+    const node = $("toast");
+    node.textContent = message;
+    node.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => node.classList.remove("show"), 2800);
+  }
+  function blankRow(schema) { return Object.fromEntries(schema.headers.map(header => [header, ""])); }
+  function escapeHtml(value) { return String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]); }
+  function parseCsv(text) {
+    const rows = [];
+    let row = [], value = "", quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const char = text[i];
+      if (quoted) {
+        if (char === '"' && text[i + 1] === '"') { value += '"'; i++; }
+        else if (char === '"') quoted = false;
+        else value += char;
+      } else if (char === '"') quoted = true;
+      else if (char === ",") { row.push(value); value = ""; }
+      else if (char === "\n") { row.push(value.replace(/\r$/, "")); rows.push(row); row = []; value = ""; }
+      else value += char;
+    }
+    row.push(value.replace(/\r$/, ""));
+    if (row.some(cell => cell !== "") || !rows.length) rows.push(row);
+    return rows;
+  }
+  function toCsv(schema, rows) {
+    const quote = value => {
+      const text = value == null ? "" : String(value);
+      return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    return [schema.headers, ...rows.map(row => schema.headers.map(header => row[header] ?? ""))].map(record => record.map(quote).join(",")).join("\n") + "\n";
+  }
+  function parseCsvForSchema(text, schema) {
+    const parsed = parseCsv(text).filter(row => row.some(value => value.trim() !== ""));
+    if (!parsed.length) return [];
+    if (schema.keyValue) {
+      const values = Object.fromEntries(parsed.filter(row => row.length >= 2).map(row => [row[0].trim(), row[1].trim()]));
+      return [Object.fromEntries(schema.headers.map(header => [header, values[header] || ""]))];
+    }
+    const headers = parsed[0].map(header => header.trim());
+    if (headers.length !== schema.headers.length || headers.some((header, index) => header !== schema.headers[index])) {
+      throw new Error(`Header mismatch. Expected ${schema.headers.length} columns in the template order.`);
+    }
+    return parsed.slice(1).map(record => Object.fromEntries(schema.headers.map((header, index) => [header, record[index] ?? ""])));
+  }
+  function isIpv4(value) {
+    const parts = value.split(".");
+    return parts.length === 4 && parts.every(part => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255);
+  }
+  function validate(schema, rows) {
+    const issues = [];
+    rows.forEach((row, index) => {
+      const rowNumber = index + 1;
+      for (const column of schema.int) {
+        const value = String(row[column] ?? "").trim();
+        if (!value) issues.push(`Row ${rowNumber}: ${column} is required (integer)`);
+        else if (!/^[-+]?\d+$/.test(value)) issues.push(`Row ${rowNumber}: ${column} '${value}' is not a valid integer`);
+      }
+      for (const column of schema.float) {
+        const value = String(row[column] ?? "").trim();
+        if (!value) issues.push(`Row ${rowNumber}: ${column} is required (number)`);
+        else if (!value.replace(/,/g, "").trim() || !Number.isFinite(Number(value))) issues.push(`Row ${rowNumber}: ${column} '${value}' is not a valid number`);
+      }
+      for (const column of schema.bool) {
+        const value = String(row[column] ?? "").trim().toUpperCase();
+        if (value !== "TRUE" && value !== "FALSE") issues.push(`Row ${rowNumber}: ${column} must be TRUE or FALSE`);
+      }
+      for (const column of schema.interval) {
+        const value = String(row[column] ?? "").trim();
+        if (!value) issues.push(`Row ${rowNumber}: ${column} interval is required`);
+        else if (!/^T#\d+(ms|s|m|h)$/i.test(value)) issues.push(`Row ${rowNumber}: ${column} '${value}' must match T#<number><ms|s|m|h>`);
+      }
+      for (const column of schema.required) if (!String(row[column] ?? "").trim()) issues.push(`Row ${rowNumber}: ${column} is required`);
+      for (const column of schema.ipv4) {
+        const value = String(row[column] ?? "").trim();
+        if (value && !isIpv4(value)) issues.push(`Row ${rowNumber}: ${column} '${value}' is not a valid IPv4 address`);
+      }
+    });
+    return issues;
+  }
+  function setCurrent(key) {
+    current = schemas.find(schema => schema.key === key) || schemas[0];
+    $("template-select").value = current.key;
+    renderEditor();
+  }
+  function renderEditor() {
+    const rows = state[current.key];
+    const issues = validate(current, rows);
+    $("page-title").textContent = current.title;
+    $("editor-title").textContent = current.title;
+    $("file-meta").textContent = `${current.file}  /  ${current.headers.length} columns  /  ${rows.length} rows`;
+    $("row-pill").textContent = `${rows.length} ${rows.length === 1 ? "row" : "rows"}`;
+    $("autonumber").hidden = !current.headers.includes("Index");
+    $("download-csv").disabled = issues.length > 0;
+    $("download-timestamp").disabled = issues.length > 0;
+    const status = $("validation-status");
+    status.className = `status-strip ${issues.length ? "bad" : "ok"}`;
+    status.textContent = issues.length ? `${issues.length} validation issue${issues.length === 1 ? "" : "s"} - fix all rows to enable download` : `Validated - ${rows.length} row${rows.length === 1 ? "" : "s"} ready for export`;
+    const issueBox = $("issues");
+    issueBox.hidden = !issues.length;
+    issueBox.innerHTML = issues.length ? `<strong>Validation details</strong><ul>${issues.slice(0, 120).map(issue => `<li>${escapeHtml(issue)}</li>`).join("")}</ul>${issues.length > 120 ? `<div>Showing first 120 issues.</div>` : ""}` : "";
+    const wrap = $("table-wrap");
+    if (!rows.length) {
+      wrap.innerHTML = `<div class="empty">No rows yet. Add a row or import a CSV with the exact template headers.</div>`;
+      return;
+    }
+    const head = `<thead><tr><th></th>${current.headers.map(header => `<th>${escapeHtml(header)}</th>`).join("")}<th></th></tr></thead>`;
+    const body = rows.map((row, rowIndex) => `<tr><td class="rownum">${rowIndex + 1}</td>${current.headers.map(header => `<td><input aria-label="${escapeHtml(header)} row ${rowIndex + 1}" data-row="${rowIndex}" data-column="${escapeHtml(header)}" value="${escapeHtml(row[header] ?? "")}" spellcheck="false"></td>`).join("")}<td class="remove"><button type="button" class="remove-row" data-remove="${rowIndex}" aria-label="Remove row ${rowIndex + 1}" title="Remove row">x</button></td></tr>`).join("");
+    wrap.innerHTML = `<table>${head}<tbody>${body}</tbody></table>`;
+    wrap.querySelectorAll("input[data-row]").forEach(input => input.addEventListener("input", event => {
+      const target = event.currentTarget;
+      state[current.key][Number(target.dataset.row)][target.dataset.column] = target.value;
+      renderValidationOnly();
+    }));
+    wrap.querySelectorAll("button[data-remove]").forEach(button => button.addEventListener("click", () => {
+      state[current.key].splice(Number(button.dataset.remove), 1);
+      renderEditor();
+      renderOverview();
+    }));
+  }
+  function renderValidationOnly() {
+    const rows = state[current.key], issues = validate(current, rows);
+    $("file-meta").textContent = `${current.file}  /  ${current.headers.length} columns  /  ${rows.length} rows`;
+    $("row-pill").textContent = `${rows.length} ${rows.length === 1 ? "row" : "rows"}`;
+    $("download-csv").disabled = issues.length > 0;
+    $("download-timestamp").disabled = issues.length > 0;
+    const status = $("validation-status");
+    status.className = `status-strip ${issues.length ? "bad" : "ok"}`;
+    status.textContent = issues.length ? `${issues.length} validation issue${issues.length === 1 ? "" : "s"} - fix all rows to enable download` : `Validated - ${rows.length} row${rows.length === 1 ? "" : "s"} ready for export`;
+    const issueBox = $("issues");
+    issueBox.hidden = !issues.length;
+    issueBox.innerHTML = issues.length ? `<strong>Validation details</strong><ul>${issues.slice(0, 120).map(issue => `<li>${escapeHtml(issue)}</li>`).join("")}</ul>${issues.length > 120 ? `<div>Showing first 120 issues.</div>` : ""}` : "";
+  }
+  function renderOverview() {
+    let validCount = 0, rowCount = 0;
+    $("overview-body").innerHTML = schemas.map(schema => {
+      const rows = state[schema.key], issues = validate(schema, rows);
+      const valid = issues.length === 0;
+      if (valid) validCount++;
+      rowCount += rows.length;
+      return `<tr><td>${escapeHtml(schema.file)}</td><td>${escapeHtml(schema.key)}</td><td>${rows.length}</td><td>${schema.headers.length}</td><td><span class="status-text ${valid ? "good" : "warn"}">${valid ? "VALID" : `${issues.length} invalid`}</span></td><td><button class="button" type="button" data-open="${schema.key}">Open</button></td></tr>`;
+    }).join("");
+    $("metric-total").textContent = schemas.length;
+    $("metric-valid").textContent = validCount;
+    $("metric-rows").textContent = rowCount;
+    $("download-zip").disabled = validCount !== schemas.length;
+    $("overview-body").querySelectorAll("button[data-open]").forEach(button => button.addEventListener("click", () => {
+      setCurrent(button.dataset.open);
+      showView("editor");
+    }));
+  }
+  function showView(view) {
+    currentView = view;
+    $("editor-view").hidden = view !== "editor";
+    $("overview-view").hidden = view !== "overview";
+    $("page-eyebrow").textContent = view === "editor" ? "Configuration workspace" : "Template status / bundle manager";
+    if (view === "overview") {
+      $("page-title").textContent = "All Configs & Batch Manager";
+      renderOverview();
+    } else renderEditor();
+    document.querySelectorAll(".nav button").forEach(button => button.classList.toggle("active", button.dataset.view === view));
+  }
+  function download(name, content, mime = "text/csv;charset=utf-8") {
+    const url = URL.createObjectURL(new Blob([content], { type: mime }));
+    const anchor = document.createElement("a");
+    anchor.href = url; anchor.download = name; anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function timestamp() {
+    const date = new Date();
+    const pad = value => String(value).padStart(2, "0");
+    return `${date.getFullYear()}${pad(date.getMonth()+1)}${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+  }
+  function refreshViews() { renderEditor(); renderOverview(); }
+
+  schemas.forEach(schema => {
+    const option = document.createElement("option");
+    option.value = schema.key; option.textContent = `${schema.file} - Not uploaded`;
+    $("template-select").append(option);
+  });
+  $("template-select").addEventListener("change", event => setCurrent(event.target.value));
+  document.querySelectorAll(".nav button").forEach(button => button.addEventListener("click", () => showView(button.dataset.view)));
+  $("add-row").addEventListener("click", () => { state[current.key].push(blankRow(current)); renderEditor(); renderOverview(); $("table-wrap").scrollTop = $("table-wrap").scrollHeight; });
+  $("autonumber").addEventListener("click", () => {
+    state[current.key].forEach((row, index) => { row.Index = String(index + 1); });
+    renderEditor(); renderOverview();
+  });
+  $("reset-table").addEventListener("click", () => {
+    if (!state[current.key].length || confirm(`Reset ${current.file} to an empty table?`)) { state[current.key] = []; renderEditor(); renderOverview(); }
+  });
+  $("csv-upload").addEventListener("change", async event => {
+    const file = event.target.files[0]; if (!file) return;
+    try { state[current.key] = parseCsvForSchema(await file.text(), current); renderEditor(); renderOverview(); showToast(`Loaded ${state[current.key].length} rows from ${file.name}`); }
+    catch (error) { showToast(`CSV not loaded: ${error.message}`); }
+    event.target.value = "";
+  });
+  $("download-csv").addEventListener("click", () => download(current.file, toCsv(current, state[current.key])));
+  $("download-timestamp").addEventListener("click", () => download(`${current.file.replace(/\.csv$/i, "")}_${timestamp()}.csv`, toCsv(current, state[current.key])));
+  $("download-zip").addEventListener("click", async () => {
+    if (!window.JSZip) { showToast("ZIP library unavailable. Connect to the internet and reload to use ZIP export."); return; }
+    const zip = new JSZip();
+    schemas.forEach(schema => zip.file(schema.file, toCsv(schema, state[schema.key])));
+    const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+    download("Config.zip", blob, "application/zip");
+  });
+  $("zip-upload").addEventListener("change", async event => {
+    const file = event.target.files[0]; if (!file) return;
+    $("zip-name").textContent = file.name;
+    if (!window.JSZip) { showToast("ZIP library unavailable. Connect to the internet and reload to import bundles."); return; }
+    try {
+      const zip = await JSZip.loadAsync(file);
+      let loaded = 0, skipped = 0;
+      for (const [path, entry] of Object.entries(zip.files)) {
+        if (entry.dir || !path.toLowerCase().endsWith(".csv")) continue;
+        const schema = byFile.get(path.split("/").pop().toLowerCase());
+        if (!schema) { skipped++; continue; }
+        state[schema.key] = parseCsvForSchema(await entry.async("text"), schema);
+        loaded++;
+      }
+      refreshViews();
+      showToast(`Loaded ${loaded} template${loaded === 1 ? "" : "s"}${skipped ? `; skipped ${skipped} unknown file${skipped === 1 ? "" : "s"}` : ""}`);
+    } catch (error) { showToast(`ZIP not loaded: ${error.message}`); }
+    event.target.value = "";
+  });
+  renderEditor();
+  renderOverview();
+})();
+</script>
+</body>
+</html>
