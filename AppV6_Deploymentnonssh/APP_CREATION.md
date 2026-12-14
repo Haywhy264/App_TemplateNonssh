@@ -1,6 +1,6 @@
 # App Creation History — Site Configuration Tool (V6)
 
-This document summarizes how `app_V6.py` was built, so it can be understood and maintained without the rest of the source repository.
+This document summarizes how `app_V6nonssh.py` was built, so it can be understood and maintained without the rest of the source repository.
 
 ## Goal
 
@@ -13,7 +13,7 @@ The V6 release includes the configuration editor, validation logic, ZIP workflow
 - Run with:
 
 ```powershell
-python -m streamlit run app_V6.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
+python -m streamlit run app_V6nonssh.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
 ```
 
 - Browser access:
@@ -51,6 +51,11 @@ python -m streamlit run app_V6.py --server.address 0.0.0.0 --server.port 8501 --
 - A compact snapshot shows the last source and destination directory paths and operation times.
 - The operator can download an immediate ZIP backup of the last loaded configuration folder from the source panel.
 - Full `Config.zip` import/export remains available in the ZIP hub.
+
+### 8. Device profiles
+- Create a named device profile by uploading both Plant_Tag and Plant_Node CSVs. A sidebar button opens the profile editor for changes to either table.
+- Apply both tables together from the sidebar by appending or replacing rows. Single-template profiles can still be created, edited, and applied. Normal template validation applies.
+- Profiles persist as JSON files in the app's `device_profiles` directory and are shared by users of the same app instance.
 
 ## Implementation history
 

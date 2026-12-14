@@ -7,4 +7,4 @@ if not exist ".venv\Scripts\activate.bat" (
 )
 call ".venv\Scripts\activate.bat"
 pip install -r requirements.txt
-python -m streamlit run app_V6.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
+python -m streamlit run app_V6nonssh.py --server.address 0.0.0.0 --server.port 8501 --server.headless true

@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import io
 import ipaddress
+import json
 import os
 import posixpath
 import re
 import tarfile
+import tempfile
+import uuid
 import zipfile
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple, TypedDict
 
 import pandas as pd
 import streamlit as st
@@ -546,6 +549,108 @@ TEMPLATE_NAME_TO_KEY = {PAGE_CONFIGS[key]["default_filename"]: key for key in TE
 TEMPLATE_NAMES = list(TEMPLATE_NAME_TO_KEY.keys())
 BOOL_VALUES = {"TRUE", "FALSE"}
 INTERVAL_PATTERN = re.compile(r"^T#\d+(ms|s|m|h)$", flags=re.IGNORECASE)
+PROFILE_DIRECTORY = Path(__file__).resolve().parent / "device_profiles"
+DEVICE_PROFILE_TEMPLATES = ("Plant_Tag", "Plant_Node")
+
+
+class DeviceProfile(TypedDict):
+    id: str
+    name: str
+    templates: Dict[str, List[Dict[str, str]]]
+
+
+def validate_device_profile(data: object) -> DeviceProfile:
+    if not isinstance(data, dict):
+        raise ValueError("Profile must be a JSON object.")
+    profile_id = data.get("id")
+    name = data.get("name")
+    templates = data.get("templates")
+    if templates is None and "template" in data and "rows" in data:
+        template = data["template"]
+        if not isinstance(template, str):
+            raise ValueError(f"Unknown profile template: {template!r}.")
+        templates = {template: data["rows"]}
+    if not isinstance(profile_id, str):
+        raise ValueError("Profile ID is missing.")
+    try:
+        if str(uuid.UUID(profile_id)) != profile_id:
+            raise ValueError("Profile ID must be a canonical UUID.")
+    except ValueError as exc:
+        raise ValueError("Profile ID must be a canonical UUID.") from exc
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Profile name is required.")
+    if not isinstance(templates, dict) or not templates:
+        raise ValueError("A profile must contain template data.")
+    if len(templates) > 1 and set(templates) != set(DEVICE_PROFILE_TEMPLATES):
+        raise ValueError("A multi-template profile must contain Plant_Tag and Plant_Node.")
+    validated_templates: Dict[str, List[Dict[str, str]]] = {}
+    for template, rows in templates.items():
+        if not isinstance(template, str) or template not in PAGE_CONFIGS:
+            raise ValueError(f"Unknown profile template: {template!r}.")
+        headers = PAGE_CONFIGS[template]["headers"]
+        if not isinstance(rows, list) or (len(templates) == 1 and not rows):
+            raise ValueError(f"{template} must contain a valid list of rows.")
+        for row in rows:
+            if (
+                not isinstance(row, dict)
+                or set(row) != set(headers)
+                or not all(isinstance(value, str) for value in row.values())
+            ):
+                raise ValueError(f"{template} rows must match its columns and contain text values.")
+        validated_templates[template] = rows
+    return {"id": profile_id, "name": name.strip(), "templates": validated_templates}
+
+
+def load_device_profiles() -> Tuple[List[DeviceProfile], List[str]]:
+    profiles: List[DeviceProfile] = []
+    errors: List[str] = []
+    try:
+        paths = sorted(path for path in PROFILE_DIRECTORY.iterdir() if path.suffix == ".json")
+        for path in paths:
+            try:
+                profile = validate_device_profile(json.loads(path.read_text(encoding="utf-8")))
+                if path.stem != profile["id"]:
+                    raise ValueError("Profile filename does not match its ID.")
+                profiles.append(profile)
+            except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+                errors.append(f"{path.name}: {exc}")
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        errors.append(f"Cannot read profile directory {PROFILE_DIRECTORY}: {exc}")
+    return sorted(profiles, key=lambda profile: (profile["name"].casefold(), profile["id"])), errors
+
+
+def save_device_profile(profile: DeviceProfile) -> None:
+    profile = validate_device_profile(profile)
+    PROFILE_DIRECTORY.mkdir(parents=True, exist_ok=True)
+    temp_path: Optional[Path] = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=PROFILE_DIRECTORY, delete=False, suffix=".tmp"
+        ) as temp_file:
+            temp_path = Path(temp_file.name)
+            json.dump(profile, temp_file, ensure_ascii=False, indent=2)
+            temp_file.write("\n")
+        os.replace(temp_path, PROFILE_DIRECTORY / f"{profile['id']}.json")
+    finally:
+        if temp_path is not None and temp_path.exists():
+            temp_path.unlink()
+
+
+def apply_device_profile(profile: DeviceProfile, replace: bool) -> None:
+    profile = validate_device_profile(profile)
+    for page_key, profile_rows in profile["templates"].items():
+        state_key = get_state_key(page_key)
+        rows = pd.DataFrame(profile_rows, columns=PAGE_CONFIGS[page_key]["headers"])
+        current = st.session_state[state_key]
+        st.session_state[state_key] = to_text_dataframe(
+            rows if replace else pd.concat([current, rows], ignore_index=True)
+        )
+        st.session_state.pop(f"editor_{page_key}", None)
+        st.session_state["ignored_validation_templates"].discard(page_key)
+    filenames = ", ".join(PAGE_CONFIGS[key]["default_filename"] for key in profile["templates"])
+    add_audit_log(f"Applied device profile '{profile['name']}' to {filenames}")
 
 # ---------------------------------------------------------------------------
 # Dataframe Utilities & Validation
@@ -993,10 +1098,15 @@ def render_page_editor(page_key: str) -> None:
             type=["csv"],
             key=f"uploader_{page_key}",
         )
-        if uploaded_file is not None:
+        upload_state_key = f"processed_upload_{page_key}"
+        if uploaded_file is None:
+            st.session_state.pop(upload_state_key, None)
+        elif st.session_state.get(upload_state_key) != uploaded_file.file_id:
             try:
                 incoming_df = parse_uploaded_template(uploaded_file, page_key, headers)
                 st.session_state[state_key] = to_text_dataframe(incoming_df)
+                st.session_state.pop(f"editor_{page_key}", None)
+                st.session_state[upload_state_key] = uploaded_file.file_id
                 st.success(f"Loaded {len(incoming_df)} rows from {uploaded_file.name}")
                 add_audit_log(f"Uploaded {uploaded_file.name} ({len(incoming_df)} rows)")
             except Exception as exc:
@@ -1497,9 +1607,187 @@ def render_batch_overview_view() -> None:
                     st.error(f"Failed to extract and parse ZIP: {exc}")
 
 
+def profile_template_label(profile: DeviceProfile) -> str:
+    return " + ".join(PAGE_CONFIGS[key]["default_filename"] for key in profile["templates"])
+
+
+def check_profile_name(name: str, profiles: List[DeviceProfile], current_id: Optional[str] = None) -> None:
+    if not name.strip():
+        raise ValueError("Profile name is required.")
+    if any(
+        item["name"].casefold() == name.strip().casefold() and item["id"] != current_id
+        for item in profiles
+    ):
+        raise ValueError("A profile with this name already exists.")
+
+
+def render_uploaded_profile_creator(profiles: List[DeviceProfile]) -> None:
+    st.write("Upload both template CSV files to create a device profile.")
+    name = st.text_input("Profile name", key="profile_upload_name")
+    uploads = {
+        key: st.file_uploader(
+            f"Upload {PAGE_CONFIGS[key]['default_filename']}",
+            type=["csv"],
+            key=f"profile_upload_{key}",
+        )
+        for key in DEVICE_PROFILE_TEMPLATES
+    }
+    if st.button("Create Profile", type="primary", use_container_width=True):
+        try:
+            check_profile_name(name, profiles)
+            if any(upload is None for upload in uploads.values()):
+                raise ValueError("Upload both Plant_Tag.csv and Plant_Node.csv.")
+            templates: Dict[str, List[Dict[str, str]]] = {}
+            for key, upload in uploads.items():
+                if upload is None:
+                    raise ValueError(f"Upload {PAGE_CONFIGS[key]['default_filename']}.")
+                try:
+                    rows = parse_uploaded_template(upload, key, PAGE_CONFIGS[key]["headers"])
+                except (ValueError, UnicodeError, pd.errors.ParserError) as exc:
+                    raise ValueError(f"{PAGE_CONFIGS[key]['default_filename']}: {exc}") from exc
+                templates[key] = to_text_dataframe(rows).to_dict(orient="records")
+            profile: DeviceProfile = {
+                "id": str(uuid.uuid4()),
+                "name": name,
+                "templates": templates,
+            }
+            save_device_profile(profile)
+        except (OSError, ValueError) as exc:
+            st.error(f"Could not create profile: {exc}")
+        else:
+            st.session_state["profile_notice"] = f"Created profile '{name.strip()}'."
+            st.session_state["pending_profile_choice"] = profile["id"]
+            st.session_state["pending_apply_profile"] = profile["id"]
+            st.rerun()
+
+
+def render_device_profiles_view(profiles: List[DeviceProfile]) -> None:
+    st.title("Device Profiles")
+    if notice := st.session_state.pop("profile_notice", None):
+        st.success(notice)
+
+    profiles_by_id = {profile["id"]: profile for profile in profiles}
+    new_upload, new_single = "new_upload", "new"
+    options = [new_upload, new_single] + list(profiles_by_id)
+    pending_choice = st.session_state.pop("pending_profile_choice", None)
+    if pending_choice in options:
+        st.session_state["profile_choice"] = pending_choice
+    if st.session_state.get("profile_choice") not in options:
+        st.session_state["profile_choice"] = new_upload
+    labels = {
+        new_upload: "Create a profile from Plant CSV uploads",
+        new_single: "Create a single-template profile",
+        **{
+            profile["id"]: f"{profile['name']} ({profile_template_label(profile)})"
+            for profile in profiles
+        },
+    }
+    choice = st.selectbox("Profile to edit", options, format_func=lambda value: labels[value], key="profile_choice")
+    if choice == new_upload:
+        st.session_state.pop("profile_draft_choice", None)
+        render_uploaded_profile_creator(profiles)
+        return
+
+    existing = profiles_by_id.get(choice)
+    if st.session_state.get("profile_draft_choice") != choice:
+        st.session_state["profile_draft_choice"] = choice
+        st.session_state["profile_name_input"] = existing["name"] if existing else ""
+        st.session_state["profile_target_input"] = (
+            next(iter(existing["templates"])) if existing else TEMPLATE_KEYS[0]
+        )
+        st.session_state.pop("profile_draft_templates", None)
+
+    name = st.text_input("Profile name", key="profile_name_input")
+    if existing and len(existing["templates"]) > 1:
+        page_keys = list(existing["templates"])
+    else:
+        page_keys = [st.selectbox(
+            "Target template",
+            TEMPLATE_KEYS,
+            format_func=lambda key: PAGE_CONFIGS[key]["default_filename"],
+            disabled=existing is not None,
+            key="profile_target_input",
+            help="A saved profile always targets the template it was created for.",
+        )]
+    if st.session_state.get("profile_draft_templates") != page_keys:
+        st.session_state["profile_draft_templates"] = page_keys
+        st.session_state["profile_draft_rows"] = {
+            key: pd.DataFrame(
+                existing["templates"][key] if existing else [],
+                columns=PAGE_CONFIGS[key]["headers"],
+            )
+            for key in page_keys
+        }
+        for key in page_keys:
+            editor_key = f"profile_rows_editor_{key}" if len(page_keys) > 1 else "profile_rows_editor"
+            st.session_state.pop(editor_key, None)
+
+    edited_templates: Dict[str, List[Dict[str, str]]] = {}
+    for page_key in page_keys:
+        filename = PAGE_CONFIGS[page_key]["default_filename"]
+        editor_key = f"profile_rows_editor_{page_key}" if len(page_keys) > 1 else "profile_rows_editor"
+        if len(page_keys) > 1:
+            st.subheader(filename)
+        capture_label = (
+            f"Capture current {filename} rows" if len(page_keys) > 1 else "Capture current template rows"
+        )
+        if st.button(capture_label, key=f"capture_profile_{page_key}", use_container_width=True):
+            current = st.session_state[get_state_key(page_key)]
+            if current.empty:
+                st.warning(f"{filename} has no rows to capture.")
+            else:
+                st.session_state["profile_draft_rows"][page_key] = current.copy()
+                st.session_state.pop(editor_key, None)
+                st.success(f"Captured {len(current)} rows. Save the profile to keep them.")
+
+        edited_rows = st.data_editor(
+            to_text_dataframe(st.session_state["profile_draft_rows"][page_key]),
+            num_rows="dynamic",
+            width="stretch",
+            hide_index=True,
+            key=editor_key,
+        )
+        edited_templates[page_key] = to_text_dataframe(edited_rows).to_dict(orient="records")
+
+    if st.button("Save Profile", type="primary", use_container_width=True):
+        try:
+            check_profile_name(name, profiles, existing["id"] if existing else None)
+            profile: DeviceProfile = {
+                "id": existing["id"] if existing else str(uuid.uuid4()),
+                "name": name,
+                "templates": edited_templates,
+            }
+            save_device_profile(profile)
+        except (OSError, ValueError) as exc:
+            st.error(f"Could not save profile: {exc}")
+        else:
+            st.session_state["profile_notice"] = f"Saved profile '{name.strip()}'."
+            st.session_state["pending_profile_choice"] = profile["id"]
+            st.session_state["pending_apply_profile"] = profile["id"]
+            st.rerun()
+
+    if existing:
+        confirm_delete = st.checkbox("Confirm deletion of this profile")
+        if st.button("Delete Profile", disabled=not confirm_delete, use_container_width=True):
+            try:
+                (PROFILE_DIRECTORY / f"{existing['id']}.json").unlink()
+            except OSError as exc:
+                st.error(f"Could not delete profile: {exc}")
+            else:
+                st.session_state["profile_notice"] = f"Deleted profile '{existing['name']}'."
+                st.session_state["pending_profile_choice"] = new_upload
+                st.rerun()
+
+
 # ---------------------------------------------------------------------------
 # Sidebar Navigation & Main App Router
 # ---------------------------------------------------------------------------
+
+profiles, profile_errors = load_device_profiles()
+pending_navigation = st.session_state.pop("pending_navigation", None)
+if pending_navigation:
+    st.session_state["navigation_mode"] = pending_navigation
+pending_editor = st.session_state.pop("pending_editor", None)
 
 with st.sidebar:
     st.caption("Version 6 • Local Folder Sync & Template Editor")
@@ -1510,44 +1798,88 @@ with st.sidebar:
             "📁 Local Folder Sync",
             "📝 Single Template Editor",
             "📦 All Configs & ZIP Hub",
+            "🔧 Device Profiles",
         ],
         index=0,
+        key="navigation_mode",
     )
 
     st.divider()
 
     if app_mode == "📝 Single Template Editor":
         st.subheader("Select Template")
-        template_status_options, template_status_map = build_template_status_dropdown_options()
-        selected_template_label = st.selectbox(
+        _, template_status_map = build_template_status_dropdown_options()
+        template_labels = {filename: label for label, filename in template_status_map.items()}
+        if pending_editor:
+            st.session_state["sb_template_select"] = pending_editor
+        selected_template_name = st.selectbox(
             "CSV Template File",
-            options=template_status_options,
+            options=list(template_labels),
+            format_func=lambda filename: template_labels[filename],
             index=0,
             key="sb_template_select",
         )
-        selected_template_name = template_status_map[selected_template_label]
         selected_page = TEMPLATE_NAME_TO_KEY[selected_template_name]
     else:
         st.subheader("Quick Switch to Editor")
-        template_status_options, template_status_map = build_template_status_dropdown_options()
-        quick_template_label = st.selectbox(
+        _, template_status_map = build_template_status_dropdown_options()
+        template_labels = {filename: label for label, filename in template_status_map.items()}
+        quick_template_name = st.selectbox(
             "Jump to Template CSV",
-            options=template_status_options,
+            options=list(template_labels),
+            format_func=lambda filename: template_labels[filename],
             index=0,
             key="sb_quick_template_select",
         )
-        quick_template_name = template_status_map[quick_template_label]
         if st.button("Open in Editor", use_container_width=True):
-            st.session_state["nav_to_editor"] = quick_template_name
+            st.session_state["pending_editor"] = quick_template_name
+            st.session_state["pending_navigation"] = "📝 Single Template Editor"
+            st.rerun()
 
-if st.session_state.get("nav_to_editor"):
-    target_tpl = st.session_state.pop("nav_to_editor")
-    selected_page = TEMPLATE_NAME_TO_KEY[target_tpl]
-    render_page_editor(selected_page)
-elif app_mode == "📁 Local Folder Sync":
+    st.divider()
+    st.subheader("Device Profiles")
+    for error in profile_errors:
+        st.error(f"Could not load profile: {error}")
+    if profiles:
+        profile_ids = [profile["id"] for profile in profiles]
+        profiles_by_id = {profile["id"]: profile for profile in profiles}
+        for profile in profiles:
+            if st.button(profile["name"], key=f"open_profile_{profile['id']}", use_container_width=True):
+                st.session_state["pending_profile_choice"] = profile["id"]
+                st.session_state["pending_apply_profile"] = profile["id"]
+                st.session_state["pending_navigation"] = "🔧 Device Profiles"
+                st.rerun()
+        pending_apply_profile = st.session_state.pop("pending_apply_profile", None)
+        if pending_apply_profile in profiles_by_id:
+            st.session_state["selected_device_profile"] = pending_apply_profile
+        selected_profile_id = st.selectbox(
+            "Select profile",
+            profile_ids,
+            format_func=lambda value: (
+                f"{profiles_by_id[value]['name']} ({profile_template_label(profiles_by_id[value])})"
+            ),
+            key="selected_device_profile",
+        )
+        apply_mode = st.radio("Apply mode", ["Append rows", "Replace rows"], horizontal=True)
+        if st.button("Apply Profile", use_container_width=True):
+            profile = profiles_by_id[selected_profile_id]
+            apply_device_profile(profile, replace=apply_mode == "Replace rows")
+            first_template = next(iter(profile["templates"]))
+            st.session_state["pending_editor"] = PAGE_CONFIGS[first_template]["default_filename"]
+            st.session_state["pending_navigation"] = "📝 Single Template Editor"
+            st.rerun()
+    else:
+        st.caption("No profiles saved yet.")
+    if st.button("Create or Edit Profiles", use_container_width=True):
+        st.session_state["pending_navigation"] = "🔧 Device Profiles"
+        st.rerun()
+
+if app_mode == "📁 Local Folder Sync":
     render_local_folder_sync_view()
 elif app_mode == "📝 Single Template Editor":
     render_page_editor(selected_page)
 elif app_mode == "📦 All Configs & ZIP Hub":
     render_batch_overview_view()
+elif app_mode == "🔧 Device Profiles":
+    render_device_profiles_view(profiles)
 
