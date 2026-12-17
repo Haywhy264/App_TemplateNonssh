@@ -109,6 +109,30 @@ def test_manual_create_edit_persist_and_apply(app_path):
     assert app.session_state["table_df_Plant_Client"].to_dict(orient="records") == [edited_row]
 
 
+def test_profile_application_can_be_undone(app_path):
+    profile_id = str(uuid.uuid4())
+    profiles = app_path.parent / "device_profiles"
+    profiles.mkdir()
+    profile_row = {**ROW, "Tag": "8"}
+    (profiles / f"{profile_id}.json").write_text(
+        json.dumps({"id": profile_id, "name": "Device", "template": "Plant_Client", "rows": [profile_row]}),
+        encoding="utf-8",
+    )
+    app = AppTest.from_file(str(app_path)).run()
+    original_rows = [{**ROW, "Tag": "3"}]
+    app.session_state["table_df_Plant_Client"] = pd.DataFrame(original_rows, columns=COLUMNS)
+    app.session_state["ignored_validation_templates"].add("Plant_Client")
+
+    click(app, "Apply Profile")
+    assert app.session_state["table_df_Plant_Client"].to_dict(orient="records") == [*original_rows, profile_row]
+    assert "Plant_Client" not in app.session_state["ignored_validation_templates"]
+
+    click(app, "Undo Profile Application")
+    assert app.session_state["table_df_Plant_Client"].to_dict(orient="records") == original_rows
+    assert app.session_state["ignored_validation_templates"] == {"Plant_Client"}
+    assert "device_profile_undo" not in app.session_state
+
+
 def test_capture_validation_and_delete(app_path):
     app = AppTest.from_file(str(app_path)).run()
     app.session_state["table_df_Plant_Client"] = pd.DataFrame([ROW], columns=COLUMNS)
@@ -212,6 +236,9 @@ def test_upload_edit_and_apply_both_device_templates(app_path):
     click(app, "Apply Profile")
     assert app.session_state["table_df_Plant_Tag"].to_dict(orient="records") == [edited_tag]
     assert app.session_state["table_df_Plant_Node"].to_dict(orient="records") == [edited_node]
+    click(app, "Undo Profile Application")
+    assert app.session_state["table_df_Plant_Tag"].to_dict(orient="records") == [TAG_ROW, edited_tag]
+    assert app.session_state["table_df_Plant_Node"].to_dict(orient="records") == [NODE_ROW, edited_node]
 
 
 def test_upload_requires_both_valid_files(app_path):

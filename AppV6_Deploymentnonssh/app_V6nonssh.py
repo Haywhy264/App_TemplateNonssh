@@ -640,6 +640,14 @@ def save_device_profile(profile: DeviceProfile) -> None:
 
 def apply_device_profile(profile: DeviceProfile, replace: bool) -> None:
     profile = validate_device_profile(profile)
+    st.session_state["device_profile_undo"] = {
+        "name": profile["name"],
+        "tables": {
+            page_key: st.session_state[get_state_key(page_key)].copy(deep=True)
+            for page_key in profile["templates"]
+        },
+        "ignored_validation_templates": set(st.session_state["ignored_validation_templates"]),
+    }
     for page_key, profile_rows in profile["templates"].items():
         state_key = get_state_key(page_key)
         rows = pd.DataFrame(profile_rows, columns=PAGE_CONFIGS[page_key]["headers"])
@@ -651,6 +659,16 @@ def apply_device_profile(profile: DeviceProfile, replace: bool) -> None:
         st.session_state["ignored_validation_templates"].discard(page_key)
     filenames = ", ".join(PAGE_CONFIGS[key]["default_filename"] for key in profile["templates"])
     add_audit_log(f"Applied device profile '{profile['name']}' to {filenames}")
+
+
+def undo_device_profile_application() -> None:
+    undo_state = st.session_state.pop("device_profile_undo")
+    for page_key, dataframe in undo_state["tables"].items():
+        st.session_state[get_state_key(page_key)] = dataframe.copy(deep=True)
+        st.session_state.pop(f"editor_{page_key}", None)
+    st.session_state["ignored_validation_templates"] = set(undo_state["ignored_validation_templates"])
+    add_audit_log(f"Undid application of device profile '{undo_state['name']}'")
+
 
 # ---------------------------------------------------------------------------
 # Dataframe Utilities & Validation
@@ -1868,8 +1886,13 @@ with st.sidebar:
             st.session_state["pending_editor"] = PAGE_CONFIGS[first_template]["default_filename"]
             st.session_state["pending_navigation"] = "📝 Single Template Editor"
             st.rerun()
+    if "device_profile_undo" in st.session_state:
+        if st.button("Undo Profile Application", use_container_width=True):
+            undo_device_profile_application()
+            st.rerun()
     else:
-        st.caption("No profiles saved yet.")
+        if not profiles:
+            st.caption("No profiles saved yet.")
     if st.button("Create or Edit Profiles", use_container_width=True):
         st.session_state["pending_navigation"] = "🔧 Device Profiles"
         st.rerun()
